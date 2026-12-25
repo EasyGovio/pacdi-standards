@@ -17,6 +17,29 @@ def get_cookie_consent_script(include_adsense):
     ads_call = 'loadGA(); loadAdsense();' if include_adsense else 'loadGA();'
     return COOKIE_CONSENT_SCRIPT_TEMPLATE.replace('__LOAD_ALL__', ads_call)
 
+
+# ── GA / AdSense temizleyici (25.12.2026): her calismada mevcut sayfalardan da siler ──
+import re as _re
+_TR_SCRIPT = _re.compile(r'<script\b[^>]*>.*?</script>', _re.S | _re.I)
+_TR_SRC = _re.compile(r'googletagmanager\.com|google-analytics\.com|googlesyndication\.com|doubleclick\.net|pagead2', _re.I)
+_TR_INS = _re.compile(r'<ins\b[^>]*class=["\'][^"\']*adsbygoogle[^"\']*["\'][^>]*>.*?</ins>', _re.S | _re.I)
+_TR_NS = _re.compile(r'<noscript>\s*<iframe[^>]*googletagmanager\.com/ns\.html[^>]*>.*?</iframe>\s*</noscript>', _re.S | _re.I)
+_TR_TOK = _re.compile(r'gtag\s*\(|dataLayer|adsbygoogle|GA_ID|ADS_CLIENT|pacdiCookieConsent', _re.I)
+def _tr_decide(m):
+    sc = m.group(0)
+    head = _re.match(r'<script\b[^>]*>', sc, _re.I).group(0)
+    body = sc[len(head):-len('</script>')]
+    if _TR_SRC.search(head) or 'pacdiCookieConsent' in body:
+        return ''
+    if _TR_TOK.search(body) and len(body) < 700 and not _re.search(r'document\.getElementById|addEventListener|fetch\(', body):
+        return ''
+    return sc
+def strip_tracking(content):
+    content = _TR_SCRIPT.sub(_tr_decide, content)
+    content = _TR_INS.sub('', content)
+    content = _TR_NS.sub('', content)
+    return content
+
 COOKIE_CONSENT_SCRIPT_TEMPLATE = '''<script>
 (function(){
   var GA_ID = "G-E6ML8EDW0H";
@@ -504,8 +527,6 @@ LEGAL_HTML = '''<!DOCTYPE html>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Impressum &amp; Datenschutz</title>
     <meta name="robots" content="noindex, nofollow">
-    <script async src="https://www.googletagmanager.com/gtag/js?id=G-E6ML8EDW0H"></script>
-    <script>window.dataLayer=window.dataLayer||[];function gtag(){{dataLayer.push(arguments);}}gtag("js",new Date());gtag("config","G-E6ML8EDW0H");</script>
     <style>
         * {{ box-sizing: border-box; margin: 0; padding: 0; }}
         body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #04162E; color: #e8edf2; padding: 40px 20px 80px; line-height: 1.75; }}
@@ -759,9 +780,9 @@ with open('sw.js', 'w', encoding='utf-8') as f:
 print('sw.js created:', domain, '(build', _build_id + ')')
 
 # ── ads.txt otomatik oluştur ──
-with open('ads.txt', 'w', encoding='utf-8') as f:
-    f.write('google.com, pub-8426936740213369, DIRECT, f08c47fec0942fa0\n')
-print('ads.txt created:', domain)
+if os.path.exists('ads.txt'):
+    os.remove('ads.txt')
+    print('ads.txt removed:', domain)
 
 updated = 0
 for root, dirs, files in os.walk('.'):
@@ -780,6 +801,7 @@ for root, dirs, files in os.walk('.'):
             if '</head>' not in content:
                 continue
             orig = content
+            content = strip_tracking(content)
             relpath = fpath.replace('./','').replace('.\\','')
             if relpath == 'index.html':
                 url = 'https://' + domain + '/'
@@ -788,8 +810,7 @@ for root, dirs, files in os.walk('.'):
 
             # ── HEAD injections ──
             insert = ''
-            if 'pacdiCookieConsent' not in content:
-                insert += '    ' + get_cookie_consent_script(fname not in SKIP) + '\n'
+            # GA/AdSense cerez-onay enjeksiyonu KALDIRILDI (25.12.2026)
             if 'canonical' not in content:
                 insert += '    <link rel="canonical" href="' + url + '" />\n'
             if 'rel="manifest"' not in content and fname not in SKIP:
